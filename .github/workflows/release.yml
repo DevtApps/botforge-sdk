@@ -1,0 +1,27 @@
+name: Release Forge CLI
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm test:installer
+      - name: Validate release version
+        run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + require("./package.json").version) process.exit(1)'
+      - run: pnpm pack --out botforge-sdk.tgz
+      - run: sha256sum botforge-sdk.tgz > botforge-sdk.tgz.sha256
+      - name: Publish prebuilt CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" botforge-sdk.tgz botforge-sdk.tgz.sha256 install.sh --verify-tag --generate-notes --title "Forge CLI $GITHUB_REF_NAME"

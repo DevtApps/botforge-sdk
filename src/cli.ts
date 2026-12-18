@@ -22,7 +22,7 @@ type ForgeProject = {
   entry: string;
   deploy: { mode: 'demo' };
 };
-const BOTFORGE_API_URL = 'http://api.botforge.localhost';
+const BOTFORGE_API_URL = 'https://forge.appsideinc.com.br';
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args[0] === '--') args.shift();

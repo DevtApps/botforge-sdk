@@ -27,7 +27,8 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "test": "pnpm run build && node --test dist/src/http-error.spec.js dist/src/cli.spec.js",
-    "prepare": "pnpm run build"
+    "prepare": "pnpm run build",
+    "test:installer": "pnpm pack --out botforge-sdk.tgz && node --test tests/install.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

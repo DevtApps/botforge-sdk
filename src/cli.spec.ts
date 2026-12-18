@@ -120,3 +120,19 @@ test('login uses the panel authorization URL and replaces an older account crede
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('login uses production without an API URL override', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-default-origin-'));
+  try {
+    const preload = join(root, 'capture-fetch.mjs');
+    await writeFile(preload, "globalThis.fetch = async (url) => { throw new Error('REQUEST_URL:' + String(url)); };\n");
+    await assert.rejects(run(['login'], root, {
+      FORGE_API_URL: undefined,
+      FORGE_API_KEY: undefined,
+      NODE_OPTIONS: `--import=${preload}`,
+    }), /REQUEST_URL:https:\/\/forge\.appsideinc\.com\.br\/v1\/platform-auth\/cli-configuration/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -14,9 +14,32 @@ SDK TypeScript e CLI `forge` para criar, enviar e testar bots no Botforge.
 
 ## Instalação
 
-Requisitos: Node.js **20.9 ou superior**, Git e **pnpm 10.34.5**. Para enviar e testar bots, você também precisa de uma conta Botforge com workspace ativo.
+### Forge CLI com curl (Linux/macOS)
 
-O pacote **ainda não está publicado no npm**. Instale pelo código deste repositório:
+Requisitos: **Node.js 20.9 ou superior**, npm (distribuído com Node.js) e curl.
+
+```bash
+curl -fsSL https://github.com/DevtApps/botforge-sdk/releases/latest/download/install.sh -o /tmp/install-forge.sh && sh /tmp/install-forge.sh
+forge login
+```
+
+O instalador baixa o CLI já compilado da última release, verifica o checksum e instala em `~/.local`, sem `sudo`, Git ou pnpm. Se `~/.local/bin` ainda não estiver no `PATH`, adicione no arquivo de configuração do seu shell:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Você pode inspecionar o script baixado antes de executá-lo. Para atualizar, execute novamente o instalador. Para fixar uma versão:
+
+```bash
+FORGE_VERSION=v0.1.0 sh /tmp/install-forge.sh
+```
+
+`FORGE_INSTALL_PREFIX` permite escolher outro diretório absoluto. Não use uma pasta temporária: projetos gerados pelo CLI referenciam a instalação local do SDK.
+
+### Instalação pelo código (incluindo Windows)
+
+Requisitos adicionais: Git e pnpm 10.34.5.
 
 ```bash
 git clone https://github.com/DevtApps/botforge-sdk.git
@@ -26,43 +49,26 @@ pnpm run build
 pnpm link --global
 ```
 
-Se o pnpm informar que não há diretório global de executáveis, execute `pnpm setup`, reabra o terminal e repita `pnpm link --global`.
-
-Alternativamente, sem instalar o comando globalmente, execute `node /caminho/do/botforge-sdk/dist/src/cli.js` no lugar de `forge`.
-
-Os projetos gerados usam uma dependência local deste SDK. Mantenha o checkout no mesmo caminho. Não instale diretamente pela URL Git esperando um pacote já compilado.
+Se o pnpm informar que não há diretório global de executáveis, execute `pnpm setup`, reabra o terminal e repita o link. O pacote ainda não está publicado no npm.
 
 ## Autenticação
 
-Configure a **origem pública do Botforge**, com protocolo e sem caminho. O CLI acrescenta `/v1` às requisições. Use o domínio em que você acessa seu painel; não o domínio da Deriv.
-
-Em Bash/Zsh, o comando abaixo solicita o endereço, sem fixar um domínio de exemplo:
+O CLI já utiliza **https://forge.appsideinc.com.br**. Não é necessário configurar URL:
 
 ```bash
-printf 'Origem do Botforge (https://...): '
-read -r FORGE_API_URL
-export FORGE_API_URL
-forge login
-forge whoami
-```
-
-No PowerShell:
-
-```powershell
-$env:FORGE_API_URL = Read-Host 'Origem do Botforge (https://...)'
 forge login
 forge whoami
 ```
 
 `forge login` abre a autorização no navegador. Entre na conta do workspace desejado e autorize. Se o navegador não abrir, use a URL exibida no terminal. Confirme a identidade com `forge whoami` antes do deploy.
 
-| Variável | Uso |
+| Variável opcional | Uso |
 | --- | --- |
-| `FORGE_API_URL` | Origem da API usada no login ou na autenticação por API key. Configure explicitamente para evitar o endereço local de desenvolvimento. |
+| `FORGE_API_URL` | Substitui o domínio de produção para desenvolvimento ou outro ambiente. Informe a origem com protocolo, sem `/v1`; o CLI acrescenta o prefixo. |
 | `FORGE_API_KEY` | Alternativa ao OAuth: chave com permissão `forge:deploy`. Quando definida, tem prioridade sobre o login salvo. |
-| `FORGE_CONFIG_DIR` | Diretório opcional para as credenciais do CLI. Padrão: `~/.config/botforge`. |
+| `FORGE_CONFIG_DIR` | Diretório para as credenciais do CLI. Padrão: `~/.config/botforge`. |
 
-O CLI não carrega arquivos `.env` automaticamente. Não envie credenciais ao Git nem inclua tokens no bot. Para voltar ao OAuth, remova `FORGE_API_KEY` do ambiente. Para trocar conta ou ambiente, configure a origem e execute `forge login` novamente.
+O CLI não carrega arquivos `.env` automaticamente. Não envie credenciais ao Git nem inclua tokens no bot. Para voltar ao OAuth, remova `FORGE_API_KEY` do ambiente. Se você já tinha login em um ambiente local, remova `FORGE_API_URL` e execute `forge login` novamente para entrar na produção; a sessão antiga preserva sua origem até o novo login.
 
 ## Primeiro bot
 
@@ -71,7 +77,7 @@ Crie o projeto em um diretório de sua escolha:
 ```bash
 forge init observar-ticks
 cd observar-ticks
-pnpm install
+npm install --ignore-scripts
 ```
 
 Arquivos gerados:
@@ -86,8 +92,8 @@ Arquivos gerados:
 Substitua `bot.ts` pelo exemplo **Observar ticks** abaixo e valide:
 
 ```bash
-pnpm typecheck
-pnpm deploy
+npm run typecheck
+npm run deploy
 ```
 
 Para executar em demo:
@@ -97,10 +103,10 @@ Para executar em demo:
 3. Execute:
 
 ```bash
-pnpm test
+npm test
 ```
 
-**Dentro do projeto do bot**, `pnpm test` faz deploy e inicia uma sessão demo no servidor; não é um teste unitário local. Os logs aparecem no terminal. `Ctrl+C` solicita a parada. Acompanhe o resultado também no playground do painel.
+**Dentro do projeto do bot**, `npm test` faz deploy e inicia uma sessão demo no servidor; não é um teste unitário local. Os logs aparecem no terminal. `Ctrl+C` solicita a parada. Acompanhe o resultado também no playground do painel.
 
 O template gerado pelo CLI observa ticks continuamente. O exemplo abaixo encerra após dez ticks. Não é necessário fornecer PAT ou token de negociação ao CLI: a conta usada no teste vem da conexão feita no painel.
 
@@ -269,6 +275,7 @@ No checkout **deste SDK**:
 ```bash
 pnpm install --frozen-lockfile
 pnpm test
+pnpm test:installer
 pnpm pack
 ```
 
