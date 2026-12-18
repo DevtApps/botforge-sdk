@@ -1,0 +1,42 @@
+{
+  "name": "@botforge/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "forge": "./dist/src/cli.js"
+  },
+  "files": [
+    "dist/src/sdk",
+    "dist/src/cli.js",
+    "dist/src/cli.d.ts",
+    "dist/src/http-error.js",
+    "dist/src/http-error.d.ts"
+  ],
+  "main": "./dist/src/sdk/index.js",
+  "types": "./dist/src/sdk/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/sdk/index.d.ts",
+      "import": "./dist/src/sdk/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "test": "pnpm run build && node --test dist/src/http-error.spec.js dist/src/cli.spec.js",
+    "prepare": "pnpm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.3"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "description": "SDK TypeScript e CLI para criar, enviar e testar bots no Botforge",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DevtApps/botforge-sdk.git"
+  }
+}
