@@ -136,3 +136,35 @@ test('login uses production without an API URL override', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('test reads the final runtime diagnostic after terminal status', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-final-logs-'));
+  let logReads = 0;
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/v1/forge/bots/deploy') return response.end(JSON.stringify({ botId: 'bot-test', version: 1 }));
+    if (request.url === '/v1/forge/bots/bot-test/executions') return response.end(JSON.stringify({ executionId: 'exec-test', status: 'queued' }));
+    if (request.url?.startsWith('/v1/forge/executions/exec-test/runtime-logs')) {
+      logReads++;
+      return response.end(JSON.stringify(logReads === 1
+        ? { items: [], nextSequence: null }
+        : { items: [{ sequence: '1', stream: 'stderr', message: 'create_container: RUNNER_IMAGE_NOT_FOUND' }], nextSequence: '1' }));
+    }
+    if (request.url === '/v1/forge/executions/exec-test') return response.end(JSON.stringify({ status: 'failed', errorCode: 'RUNTIME_FAILURE' }));
+    response.statusCode = 404; response.end('{}');
+  });
+  try {
+    await run(['init', 'test-bot'], root);
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    const address = server.address(); assert.ok(address && typeof address !== 'string');
+    await assert.rejects(run(['test'], join(root, 'test-bot'), {
+      FORGE_API_URL: `http://127.0.0.1:${address.port}`, FORGE_API_KEY: 'test-only-token',
+    }), /\[erro\] create_container: RUNNER_IMAGE_NOT_FOUND[\s\S]*Teste failed: RUNTIME_FAILURE/);
+    assert.equal(logReads, 2);
+  } finally {
+    server.closeAllConnections();
+    if (server.listening) await new Promise<void>(done => server.close(() => done()));
+    await rm(root, { recursive: true, force: true });
+  }
+});

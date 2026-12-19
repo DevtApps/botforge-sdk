@@ -78,17 +78,22 @@ async function test(project: { directory: string; config: ForgeProject }, creden
   let interrupted = false;
   const interrupt = () => { interrupted = true; };
   process.once('SIGINT', interrupt);
+  async function readLogs(): Promise<boolean> {
+    const previous = after;
+    const logs = await authenticatedRequest(credentials, (active) => fetch(
+      new URL(`/v1/forge/executions/${encodeURIComponent(execution.executionId)}/runtime-logs?limit=200${after ? `&after=${encodeURIComponent(after)}` : ''}`, active.apiUrl),
+      { headers: { authorization: `Bearer ${active.accessToken}` }, signal: AbortSignal.timeout(15_000) },
+    ));
+    credentials = logs.credentials;
+    if (!logs.response.ok) throw new Error(`FORGE_TEST_LOGS_FAILED_${logs.response.status}`);
+    const page = await logs.response.json() as RuntimeLogPage;
+    for (const item of page.items) process.stdout.write(`${item.stream === 'stderr' ? '[erro] ' : ''}${item.message}\n`);
+    after = page.nextSequence ?? after;
+    return page.items.length === 200 && after !== previous;
+  }
   try {
     while (!interrupted) {
-      const logs = await authenticatedRequest(credentials, (active) => fetch(
-        new URL(`/v1/forge/executions/${encodeURIComponent(execution.executionId)}/runtime-logs?limit=200${after ? `&after=${encodeURIComponent(after)}` : ''}`, active.apiUrl),
-        { headers: { authorization: `Bearer ${active.accessToken}` }, signal: AbortSignal.timeout(15_000) },
-      ));
-      credentials = logs.credentials;
-      if (!logs.response.ok) throw new Error(`FORGE_TEST_LOGS_FAILED_${logs.response.status}`);
-      const page = await logs.response.json() as RuntimeLogPage;
-      for (const item of page.items) process.stdout.write(`${item.stream === 'stderr' ? '[erro] ' : ''}${item.message}\n`);
-      after = page.nextSequence ?? after;
+      await readLogs();
       const status = await authenticatedRequest(credentials, (active) => fetch(
         new URL(`/v1/forge/executions/${encodeURIComponent(execution.executionId)}`, active.apiUrl),
         { headers: { authorization: `Bearer ${active.accessToken}` }, signal: AbortSignal.timeout(15_000) },
@@ -97,6 +102,11 @@ async function test(project: { directory: string; config: ForgeProject }, creden
       if (!status.response.ok) throw new Error(`FORGE_TEST_STATUS_FAILED_${status.response.status}`);
       const detail = await status.response.json() as ExecutionDetail;
       if (['completed', 'failed', 'stopped'].includes(detail.status)) {
+        // A final log may be committed between the previous log and status reads.
+        const maxFinalLogPages = 25;
+        let more = true;
+        for (let page = 0; page < maxFinalLogPages && more; page++) more = await readLogs();
+        if (more) process.stdout.write('Há mais logs disponíveis no painel.\n');
         process.stdout.write(`Teste ${detail.status}${detail.errorCode ? `: ${detail.errorCode}` : ''}\n`);
         process.exitCode = detail.status === 'failed' ? 1 : 0;
         return;
