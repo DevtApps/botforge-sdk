@@ -16,6 +16,7 @@ type RuntimeLogPage = { items: Array<{ sequence: string; stream: 'stdout' | 'std
 type Credentials = { accessToken: string; refreshToken?: string; clientId?: string; apiUrl: string };
 type ForgeProject = {
   schemaVersion: 1;
+  marketCategory?: string;
   version: number;
   id: string;
   name: string;
@@ -27,6 +28,9 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args[0] === '--') args.shift();
   const [command, botName] = args;
+  if (command === 'bots' || command === 'versions' || command === 'version' || command === 'publish') {
+    return manageVersions(command, args.slice(1));
+  }
   if (command === 'login') return login();
   if (command === 'whoami') return whoami();
   if (command === 'init') return init(botName);
@@ -35,15 +39,46 @@ async function main(): Promise<void> {
   let credentials = await credentialsForRequest();
   if (command === 'test') return test(project, credentials);
   const source = await readFile(join(project.directory, project.config.entry), 'utf8');
-  let response = await deployRequest(credentials, { id: project.config.id, version: project.config.version, name: project.config.name, source, manifest: { schemaVersion: project.config.schemaVersion, deploy: project.config.deploy } });
+  let response = await deployRequest(credentials, { id: project.config.id, version: project.config.version, name: project.config.name, source, manifest: { marketCategory: project.config.marketCategory, schemaVersion: project.config.schemaVersion, deploy: project.config.deploy } });
   if (response.status === 401 && credentials.refreshToken && credentials.clientId) {
     credentials = await refreshCredentials(credentials);
-    response = await deployRequest(credentials, { id: project.config.id, version: project.config.version, name: project.config.name, source, manifest: { schemaVersion: project.config.schemaVersion, deploy: project.config.deploy } });
+    response = await deployRequest(credentials, { id: project.config.id, version: project.config.version, name: project.config.name, source, manifest: { marketCategory: project.config.marketCategory, schemaVersion: project.config.schemaVersion, deploy: project.config.deploy } });
   }
   if (!response.ok) throw await forgeHttpError(response, 'FORGE_DEPLOY_FAILED');
   const result = await response.json() as Deployment;
   process.stdout.write(`Deploy concluído: ${result.botId} v${result.version} (${result.sourceSha256})\n`);
 }
+async function manageVersions(command: 'bots' | 'versions' | 'version' | 'publish', args: string[]): Promise<void> {
+  const [botId, version] = args;
+  const count = command === 'bots' ? 0 : command === 'versions' ? 1 : 2;
+  if (args.length !== count || (botId !== undefined && !/^[a-zA-Z0-9_-]+$/.test(botId)) ||
+      (version !== undefined && !/^[1-9][0-9]*$/.test(version))) {
+    throw new Error('USAGE: forge bots | versions <botId> | version <botId> <number> | publish <botId> <number>');
+  }
+  let credentials = await credentialsForRequest();
+  async function request(path: string, method = 'GET'): Promise<unknown> {
+    const result = await authenticatedRequest(credentials, active => fetch(new URL(path, active.apiUrl), {
+      method, headers: { authorization: 'Bearer ' + active.accessToken }, signal: AbortSignal.timeout(15000),
+    }));
+    credentials = result.credentials;
+    if (!result.response.ok) throw await forgeHttpError(result.response, 'FORGE_VERSION_REQUEST_FAILED');
+    return result.response.json();
+  }
+  const print = (data: unknown) => process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+  if (command === 'bots') { print(await request('/v1/forge/bots')); return; }
+  const path = '/v1/forge/bots/' + botId + '/versions';
+  const page = await request(path) as { items: { id: string; version: number }[]; publishedVersionId: string | null };
+  if (!Array.isArray(page?.items)) throw new Error('FORGE_INVALID_VERSION_PAGE');
+  if (command === 'versions') {
+    print(page.items.map(item => ({ ...item, published: item.id === page.publishedVersionId })));
+    return;
+  }
+  const selected = page.items.find(item => item.version === Number(version));
+  if (!selected || typeof selected.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(selected.id)) throw new Error('FORGE_VERSION_NOT_FOUND');
+  const detail = path + '/' + selected.id;
+  print(command === 'publish' ? await request(detail + '/publish', 'POST') : await request(detail));
+}
+
 async function test(project: { directory: string; config: ForgeProject }, credentials: Credentials): Promise<void> {
   const source = await readFile(join(project.directory, project.config.entry), 'utf8');
   process.stdout.write('Preparando a versão atual do bot para teste...\n');
@@ -53,7 +88,7 @@ async function test(project: { directory: string; config: ForgeProject }, creden
     name: project.config.name,
     source,
     manifest: {
-      schemaVersion: project.config.schemaVersion,
+      marketCategory: project.config.marketCategory, schemaVersion: project.config.schemaVersion,
       deploy: project.config.deploy,
     },
   }));
@@ -129,7 +164,7 @@ async function init(id: string | undefined): Promise<void> {
   }
   const directory = join(process.cwd(), id);
   await mkdir(directory, { recursive: false, mode: 0o755 });
-  const config: ForgeProject = { schemaVersion: 1, version: 1, id, name: displayName(id), entry: 'bot.ts', deploy: { mode: 'demo' } };
+  const config: ForgeProject = { schemaVersion: 1, version: 1, id, name: displayName(id), marketCategory: 'synthetic_index', entry: 'bot.ts', deploy: { mode: 'demo' } };
   await writeFile(join(directory, 'forge.json'), `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o644 });
   await writeFile(join(directory, 'package.json'), `${JSON.stringify(botPackage(id, relative(directory, fileURLToPath(new URL('../../', import.meta.url)))), null, 2)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o644 });
   await writeFile(join(directory, 'tsconfig.json'), `${JSON.stringify(botTsConfig(), null, 2)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o644 });
@@ -318,7 +353,7 @@ async function loadProject(botName: string | undefined): Promise<{ directory: st
 function isForgeProject(value: unknown): value is ForgeProject {
   if (!value || typeof value !== 'object') return false;
   const config = value as Partial<ForgeProject>;
-  return config.schemaVersion === 1 && Number.isInteger(config.version) && Number(config.version) >= 1 && Number(config.version) <= 2147483647 && typeof config.id === 'string' && /^[a-z][a-z0-9-]{1,63}$/.test(config.id) && typeof config.name === 'string' && config.name.trim().length > 0 && config.name.length <= 160 && typeof config.entry === 'string' && config.entry.endsWith('.ts') && config.deploy?.mode === 'demo';
+  return (config.marketCategory === undefined || (typeof config.marketCategory === 'string' && ['synthetic_index', 'indices', 'cryptocurrency', 'forex', 'commodities'].includes(config.marketCategory))) && config.schemaVersion === 1 && Number.isInteger(config.version) && Number(config.version) >= 1 && Number(config.version) <= 2147483647 && typeof config.id === 'string' && /^[a-z][a-z0-9-]{1,63}$/.test(config.id) && typeof config.name === 'string' && config.name.trim().length > 0 && config.name.length <= 160 && typeof config.entry === 'string' && config.entry.endsWith('.ts') && config.deploy?.mode === 'demo';
 }
 function botPackage(id: string, sdkPath: string): Record<string, unknown> {
   return {

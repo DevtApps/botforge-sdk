@@ -49,10 +49,16 @@ test('init resolves the SDK from any directory and deploy works inside the gener
     assert.equal(submitted?.['version'], 1);
     const configPath = join(directory, 'forge.json');
     const config = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
+    assert.equal(config['marketCategory'], 'synthetic_index');
+    config['marketCategory'] = 'crypto';
+    await writeFile(configPath, JSON.stringify(config));
+    await assert.rejects(run(['deploy'], directory), /FORGE_CONFIG_INVALID/);
+    config['marketCategory'] = 'forex';
     config['version'] = 12;
     await writeFile(configPath, JSON.stringify(config));
     await run(['deploy'], directory, { FORGE_API_URL: `http://127.0.0.1:${address.port}`, FORGE_API_KEY: 'test-only-token' });
     assert.equal(submitted?.['version'], 12);
+    assert.equal((submitted?.['manifest'] as Record<string, unknown>).marketCategory, 'forex');
     config['version'] = 0;
     await writeFile(configPath, JSON.stringify(config));
     await assert.rejects(run(['deploy'], directory), /FORGE_CONFIG_INVALID/);
@@ -167,4 +173,22 @@ test('test reads the final runtime diagnostic after terminal status', async () =
     if (server.listening) await new Promise<void>(done => server.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('version commands resolve the selected number and never publish missing versions', async () => {
+  const paths: string[] = [];
+  const server = createServer((req, res) => {
+    paths.push(req.method + ' ' + req.url);
+    res.setHeader('content-type','application/json');
+    res.end(JSON.stringify({ items: [{id:'v_new',version:3},{id:'v_old',version:1}], publishedVersionId:'v_new' }));
+  });
+  try {
+    await new Promise<void>(done => server.listen(0,'127.0.0.1',done));
+    const address = server.address(); assert.ok(address && typeof address !== 'string');
+    const env = {FORGE_API_URL:'http://127.0.0.1:' + address.port,FORGE_API_KEY:'test-only-token'};
+    for (const args of [['bots'],['versions','fb'],['version','fb','1'],['publish','fb','1']]) await run(args,tmpdir(),env);
+    await assert.rejects(run(['publish','fb','2'],tmpdir(),env),/FORGE_VERSION_NOT_FOUND/);
+    assert.ok(paths.includes('GET /v1/forge/bots/fb/versions/v_old'));
+    assert.deepEqual(paths.filter(path => path.startsWith('POST')),['POST /v1/forge/bots/fb/versions/v_old/publish']);
+  } finally { server.closeAllConnections(); server.close(); }
 });

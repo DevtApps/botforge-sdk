@@ -282,3 +282,19 @@ pnpm pack
 Aqui `pnpm test` executa testes automatizados do CLI com servidores HTTP locais; não negocia na Deriv. O workflow de CI valida build, testes e empacotamento. Os exemplos também são verificados pelo TypeScript no build.
 
 Este repositório contém o SDK de autoria e o CLI. O runner da plataforma e os serviços internos não fazem parte do pacote. Publicar este repositório no GitHub não publica automaticamente o pacote no npm.
+
+## Categoria de mercado
+
+No `forge.json`, defina `"marketCategory": "synthetic_index"` ao lado de `version`. Use o campo `market` de `active_symbols` da Deriv. Valores aceitos são `synthetic_index`, `indices`, `cryptocurrency`, `forex` e `commodities`. A categoria é opcional e declarada por versão. O catálogo público retorna `marketCategory` da versão publicada ou `null` quando ausente. Alterar a categoria não muda o símbolo negociado.
+
+## Versões pelo CLI
+
+Execute `forge login` e `forge bots`. Use o campo `id` do bot devolvido pelo servidor. Os comandos funcionam fora da pasta do projeto e usam a permissão `forge:deploy`.
+
+```bash
+forge versions "$BOT_ID"
+forge version "$BOT_ID" 2
+forge publish "$BOT_ID" 2
+```
+
+Defina `BOT_ID` com o ID retornado. A listagem indica a versão publicada. O detalhe mostra categoria, parâmetros, data e hash. O último comando publica a versão 2 já salva para as próximas execuções, sem enviar arquivos locais. Para voltar a uma versão anterior, publique o número desejado entre as versões retidas.
